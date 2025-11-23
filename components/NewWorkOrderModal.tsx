@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Save, Calendar, Clock, MapPin, Tag, AlertCircle, Type, LayoutGrid } from 'lucide-react';
+import { X, Save, Calendar, Clock, MapPin, Tag, AlertCircle, Type, LayoutGrid, Sparkles, Loader2 } from 'lucide-react';
 import { Priority, WorkOrder } from '../types';
+import { parseWorkOrderDraft } from '../services/geminiService';
 
 interface NewWorkOrderModalProps {
   isOpen: boolean;
@@ -21,6 +22,8 @@ const NewWorkOrderModal: React.FC<NewWorkOrderModalProps> = ({ isOpen, onClose, 
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isMagicFilling, setIsMagicFilling] = useState(false);
+  const [magicPrompt, setMagicPrompt] = useState('');
 
   if (!isOpen) return null;
 
@@ -34,6 +37,27 @@ const NewWorkOrderModal: React.FC<NewWorkOrderModalProps> = ({ isOpen, onClose, 
         delete newErrors[name];
         return newErrors;
       });
+    }
+  };
+
+  const handleMagicFill = async () => {
+    if (!magicPrompt.trim()) return;
+    setIsMagicFilling(true);
+    try {
+      const result = await parseWorkOrderDraft(magicPrompt);
+      if (result) {
+        setFormData(prev => ({
+          ...prev,
+          ...result,
+          // Keep existing due date if not overwritten, though API doesn't return date currently
+        }));
+        // Clear errors if fields are now filled
+        setErrors({});
+      }
+    } catch (e) {
+      console.error("Failed to auto-fill", e);
+    } finally {
+      setIsMagicFilling(false);
     }
   };
 
@@ -78,6 +102,48 @@ const NewWorkOrderModal: React.FC<NewWorkOrderModalProps> = ({ isOpen, onClose, 
 
         {/* Form Body */}
         <div className="p-6 overflow-y-auto">
+          
+          {/* AI Magic Fill Section */}
+          <div className="mb-8 bg-gradient-to-br from-indigo-50 to-blue-50 p-5 rounded-xl border border-indigo-100 shadow-sm">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="p-1.5 bg-indigo-100 rounded-md text-indigo-600">
+                <Sparkles size={16} />
+              </div>
+              <h3 className="text-sm font-bold text-indigo-900">AI Magic Fill</h3>
+            </div>
+            <p className="text-xs text-indigo-700/80 mb-3 ml-1">
+              Describe the issue in your own words, and Gemini will fill out the form for you.
+            </p>
+            <div className="flex flex-col gap-3">
+              <textarea
+                value={magicPrompt}
+                onChange={(e) => setMagicPrompt(e.target.value)}
+                placeholder="e.g. The hydraulic press in Zone B is leaking oil everywhere and needs to be fixed ASAP. It's a safety hazard."
+                className="w-full text-sm p-3 rounded-lg border border-indigo-200 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 outline-none resize-none h-20 bg-white/50"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleMagicFill}
+                  disabled={isMagicFilling || !magicPrompt.trim()}
+                  className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-xs font-medium hover:bg-indigo-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-sm"
+                >
+                  {isMagicFilling ? (
+                    <>
+                      <Loader2 className="animate-spin" size={14} />
+                      Processing...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={14} />
+                      Auto-fill Form
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
           <form id="create-order-form" onSubmit={handleSubmit} className="space-y-6">
             
             {/* Title Section */}
@@ -94,7 +160,6 @@ const NewWorkOrderModal: React.FC<NewWorkOrderModalProps> = ({ isOpen, onClose, 
                   onChange={handleChange}
                   placeholder="e.g., Conveyor Belt Noise"
                   className={`w-full pl-10 pr-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 transition-all outline-none ${errors.title ? 'border-red-300 focus:border-red-500' : 'border-slate-200 focus:border-blue-500'}`}
-                  autoFocus
                 />
               </div>
               {errors.title && <p className="mt-1 text-xs text-red-500 flex items-center gap-1"><AlertCircle size={12}/> {errors.title}</p>}
